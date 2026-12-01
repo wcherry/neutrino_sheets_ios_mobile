@@ -397,12 +397,17 @@ final class SheetEditorModel: ObservableObject {
     /// Writes the clipboard into the selection.
     ///
     /// A selection larger than the copied block tiles it; a single-cell selection pastes the block
-    /// at its own size. If the block was cut from this workbook, the source cells are cleared as
-    /// part of the *same* edit, so one undo puts both ends back.
+    /// at its own size. A block cut from this workbook is **moved** instead (``CellMove``): it lands
+    /// at its own size, and every formula that pointed at it follows, on any tab. One undo puts the
+    /// whole move back.
     func paste() {
         guard isEditable, let selection, let sheet = activeSheet else { return }
         guard let clipboard = readClipboard() else {
             show(notice: "Nothing to paste")
+            return
+        }
+        if clipboard.isCut, let cutSource {
+            move(from: cutSource, to: selection.range.start, clipboard: clipboard)
             return
         }
 
@@ -411,27 +416,9 @@ final class SheetEditorModel: ObservableObject {
                                             existing: sheet.cells)
         guard !destination.isEmpty else { return }
 
-        var bySheet: [Int: CellChanges] = [activeSheetIndex: destination]
-        if clipboard.isCut, let cutSource {
-            var cleared = CellChanges()
-            for address in cutSource.range.addresses {
-                // A block cut and pasted over itself must keep what the paste wrote, so the clear
-                // only covers the cells the paste is not writing.
-                if cutSource.sheetIndex == activeSheetIndex,
-                   destination.index(forKey: address.id) != nil { continue }
-                cleared.updateValue(nil, forKey: address.id)
-            }
-            bySheet[cutSource.sheetIndex] = bySheet[cutSource.sheetIndex]
-                .map { $0.merging(cleared) { current, _ in current } } ?? cleared
-        }
-
-        apply(bySheet, name: "Paste",
+        apply([activeSheetIndex: destination], name: "Paste",
               selectionAfter: SheetSelection(anchor: target.start, active: target.end))
 
-        if clipboard.isCut {
-            cutSource = nil
-            pasteboard.write(payload: nil, text: clipboard.tabSeparatedText)
-        }
         let pastedAFormula = destination.values.contains { cell in
             guard let raw = cell?.raw else { return false }
             return FormulaReferences.isFormula(raw)
@@ -439,6 +426,20 @@ final class SheetEditorModel: ObservableObject {
         if pastedAFormula {
             show(notice: "Pasted formulas recalculate when the sheet is opened on the web")
         }
+    }
+
+    /// Issue #338 — the paste that follows a cut, as one edit across every tab it touches.
+    private func move(from source: (sheetIndex: Int, range: CellRange), to destination: CellAddress,
+                      clipboard: SheetClipboard) {
+        guard let file else { return }
+        let changes = CellMove.changes(sheets: file.sheets, names: sheetNames,
+                                       sourceIndex: source.sheetIndex, block: source.range,
+                                       destinationIndex: activeSheetIndex, destination: destination)
+        let landed = CellRange(destination, destination.offset(columns: source.range.columnCount - 1,
+                                                               rows: source.range.rowCount - 1))
+        apply(changes, name: "Move", selectionAfter: SheetSelection(anchor: landed.start, active: landed.end))
+        cutSource = nil
+        pasteboard.write(payload: nil, text: clipboard.tabSeparatedText)
     }
 
     /// Prefers this app's own payload, falling back to whatever text another app left.

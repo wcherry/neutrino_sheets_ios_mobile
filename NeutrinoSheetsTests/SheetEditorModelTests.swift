@@ -264,6 +264,63 @@ final class SheetEditorModelTests: XCTestCase {
         XCTAssertNil(model.activeSheet?.cells["B2"])
     }
 
+    /// Issue #338: formulas that pointed at a cut cell follow it, on this tab and on others, and
+    /// one undo puts every tab back.
+    func testCutPasteMovesReferencesOnEveryTab() async throws {
+        try stubLoad(workbook: #"""
+        {"sheets":[
+          {"name":"Sheet1","cells":{"A1":{"id":"A1","raw":"1","value":"1"},"A2":{"id":"A2","raw":"2","value":"2"},
+            "A3":{"id":"A3","raw":"=SUM(A1:A2)","value":"3"},"C1":{"id":"C1","raw":"=A2*10","value":"20"}}},
+          {"name":"Beta","cells":{"A1":{"id":"A1","raw":"=Sheet1!A2+1","value":"3"}}}
+        ]}
+        """#)
+        await model.load()
+
+        model.selection = SheetSelection(CellAddress("A2")!)
+        model.copySelection(cut: true)
+        model.selection = SheetSelection(CellAddress("B5")!)
+        model.paste()
+
+        let sheet1 = model.file?.sheets[0].cells
+        let beta = model.file?.sheets[1].cells
+        XCTAssertNil(sheet1?["A2"])
+        XCTAssertEqual(sheet1?["B5"]?.raw, "2")
+        XCTAssertEqual(sheet1?["C1"]?.raw, "=B5*10")
+        XCTAssertEqual(sheet1?["C1"]?.value, "20")
+        XCTAssertEqual(sheet1?["A3"]?.raw, "=SUM(A1:A2)", "a range that only overlapped the cut stays")
+        XCTAssertEqual(beta?["A1"]?.raw, "=Sheet1!B5+1")
+
+        model.undo()
+
+        XCTAssertEqual(model.file?.sheets[0].cells["A2"]?.raw, "2")
+        XCTAssertNil(model.file?.sheets[0].cells["B5"])
+        XCTAssertEqual(model.file?.sheets[0].cells["C1"]?.raw, "=A2*10")
+        XCTAssertEqual(model.file?.sheets[1].cells["A1"]?.raw, "=Sheet1!A2+1")
+    }
+
+    /// A cut pasted onto another tab leaves the tab it was cut from, and both ends keep reading the
+    /// same cells.
+    func testCutPastedOntoAnotherTabNamesTheTabs() async throws {
+        try stubLoad(workbook: #"""
+        {"sheets":[
+          {"name":"Sheet1","cells":{"A1":{"id":"A1","raw":"3","value":"3"},"A2":{"id":"A2","raw":"=A1*2","value":"6"},
+            "B1":{"id":"B1","raw":"=A2+1","value":"7"}}},
+          {"name":"Net Worth","cells":{}}
+        ]}
+        """#)
+        await model.load()
+
+        model.selection = SheetSelection(CellAddress("A2")!)
+        model.copySelection(cut: true)
+        model.selectSheet(at: 1)
+        model.selection = SheetSelection(CellAddress("C3")!)
+        model.paste()
+
+        XCTAssertNil(model.file?.sheets[0].cells["A2"])
+        XCTAssertEqual(model.file?.sheets[0].cells["B1"]?.raw, "='Net Worth'!C3+1")
+        XCTAssertEqual(model.file?.sheets[1].cells["C3"]?.raw, "=Sheet1!A1*2")
+    }
+
     func testTextCopiedInAnotherAppPastesAsCells() async throws {
         try stubLoad(workbook: #"{"sheets":[{"cells":{}}]}"#)
         await model.load()
