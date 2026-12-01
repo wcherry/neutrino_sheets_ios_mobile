@@ -534,17 +534,17 @@ final class SheetContentService: ObservableObject {
 
     // MARK: - Crypto (internal, for unit testing)
 
-    /// Encrypts `data` as `[24-byte header][ciphertext]` using an XChaCha20-Poly1305 secretstream.
+    /// Encrypts `data` as a NEB1 file body.
     ///
     /// Takes bytes rather than text because a workbook is an `.xlsx` — a zip, which is not UTF-8 and
     /// would not survive being carried through a `String`.
+    ///
+    /// Saves are NEB1 (`neutrino/agent_docs/chunked-file-encryption.md`, #350), which every client
+    /// reads through ``DriveFileCrypto/decrypt(_:dek:chunkSize:)``. `xcss` is no longer used; it stays
+    /// so the callers need not change.
     func encrypt(data: Data, dek: Bytes, xcss: SecretStream.XChaCha20Poly1305) throws -> Data {
-        guard let stream = xcss.initPush(secretKey: dek) else { throw SheetContentError.encryptionFailed }
-        let header = stream.header()
-        guard let cipher = stream.push(message: Array(data), tag: .FINAL) else {
-            throw SheetContentError.encryptionFailed
-        }
-        return Data(header + cipher)
+        do { return try DriveFileCrypto.encryptNEB1(data, dek: dek) }
+        catch { throw SheetContentError.encryptionFailed }
     }
 
     /// Reverses ``encrypt(data:dek:xcss:)``.

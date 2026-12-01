@@ -460,8 +460,8 @@ final class SheetContentServiceTests: XCTestCase {
 
         let ciphertext = try encryptedBytes(Data(workbook.utf8), with: dek)
         XCTAssertNotEqual(ciphertext, Data(workbook.utf8))
-        // The 24-byte secretstream header prefixes every ciphertext this app writes.
-        XCTAssertGreaterThan(ciphertext.count, 24)
+        // Every save is NEB1, the chunked format every client reads (neutrino#350).
+        XCTAssertTrue(ciphertext.starts(with: DriveFileCrypto.neb1Magic))
 
         let plaintext = try service.decrypt(data: ciphertext, dek: dek)
         XCTAssertEqual(String(decoding: plaintext, as: UTF8.self), workbook)
