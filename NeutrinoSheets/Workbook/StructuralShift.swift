@@ -281,7 +281,7 @@ enum StructuralShift {
     /// A string literal, which is skipped, or a reference: an optional sheet prefix, then a cell or
     /// range. The lookarounds keep names that merely contain a reference (`LOG10(`, `Q1_total`) from
     /// matching. The web's `FORMULA_REFERENCE`, character for character.
-    private static let formulaReference = try! NSRegularExpression(
+    static let formulaReference = try! NSRegularExpression(
         pattern: #""[^"]*"|(?<![A-Za-z0-9_$.'])(?:('[^']+'|[A-Za-z_][A-Za-z0-9_]*)!)?(\$?)([A-Za-z]+)(\$?)(\d+)(?::(\$?)([A-Za-z]+)(\$?)(\d+))?(?![A-Za-z0-9_(!])"#)
 
     /// The web's `shiftFormula`: a reference moves with its cell, a range grows or shrinks around the
