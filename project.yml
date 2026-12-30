@@ -73,11 +73,8 @@ targets:
         # here instead of in Safari. Both host spellings are claimed so a link pasted without the
         # "www." still resolves.
         #
-        # The entitlement is claimed now, but which *paths* reach this app is decided by the
-        # apple-app-site-association document served from the domain — and today that file routes
-        # `/open/sheet/*` to `com.neutrino.drive` with the comment "No Sheets iOS app yet". Moving
-        # it is Epic 25, sequenced with the App Store release. Until then `FeatureFlags.appLinks`
-        # is off and iOS never delivers those links here anyway.
+        # Which paths reach this app is decided by the server, in
+        # `neutrino/static/apple-app-site-association`.
         com.apple.developer.associated-domains:
           - applinks:www.getneutrino.app
           - applinks:getneutrino.app

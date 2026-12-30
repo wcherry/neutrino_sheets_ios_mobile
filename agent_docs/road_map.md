@@ -600,13 +600,11 @@ one could not open anything. See `agent_docs/plans/native-xlsx-spreadsheets.md`.
 
 Phase 7 — Native iOS Experience
 
-⬜ Epic 25 — Universal Links
+✅ Epic 25 — Universal Links
 
-* ⬜ Accept `https://www.getneutrino.app/open/sheet/<file id>`
-* ⚠️ **Requires a server change.** `neutrino/static/apple-app-site-association` currently routes
-  `/open/sheet/*` to `com.neutrino.drive` with the comment "No Sheets iOS app yet". Shipping this app
-  means moving that pattern to `com.neutrino.sheets` in both that file and the Drive repo's
-  `deploy/apple-app-site-association`. Sequence it with the App Store release, not before
+* ✅ Accept `https://www.getneutrino.app/open/sheet/<file id>`. The server's
+  `static/apple-app-site-association` names this app first and Drive after it, so a phone without
+  Sheets opens the spreadsheet in Drive
 
 ⬜ Epic 26 — iPad
 
@@ -746,5 +744,3 @@ Risks
    404, a time three hours off, or an empty grid. Each needs a test, not a careful reading.
 5. **XLSX on iOS.** No equivalent of SheetJS. Epic 21/22/23 rest on a dependency decision that should
    be made early even though the work lands late.
-6. **AASA ownership.** `/open/sheet/*` belongs to Drive today. Moving it is a coordinated release
-   across two repos and the App Store — plan it, don't discover it.

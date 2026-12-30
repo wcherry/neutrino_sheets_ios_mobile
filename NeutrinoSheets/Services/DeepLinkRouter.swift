@@ -15,11 +15,6 @@ import NeutrinoCore
 /// just remembers the destination and the view layer picks it up once the user is signed in. That
 /// is also why nothing but `consume()` clears `pending`: a link that arrives before sign-in has to
 /// survive the whole login round trip.
-///
-/// > Note: `/open/sheet/*` is routed to `com.neutrino.drive` by the currently deployed
-/// > `apple-app-site-association`. Moving it to this bundle id is Epic 25, sequenced with the App
-/// > Store release. Until then this router only ever sees links that arrive by paste or from
-/// > another app — the code path is correct, it is simply not exercised by iOS yet.
 @MainActor
 final class DeepLinkRouter: ObservableObject {
 
