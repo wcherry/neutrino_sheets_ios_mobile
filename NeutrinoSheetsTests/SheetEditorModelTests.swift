@@ -133,13 +133,11 @@ final class SheetEditorModelTests: XCTestCase {
         XCTAssertNil(model.activeSheet?.cells["A1"]?.raw)
     }
 
-    /// With no evaluator (Epic 15), storing a formula would write a `value` that is just the
-    /// formula's text — and the web app would then show that text where a number belongs.
-    func testFormulasAreRecognisedSoTheEditorCanRefuseThem() {
-        XCTAssertTrue(SheetEditorModel.isFormula("=SUM(A1:A9)"))
-        XCTAssertTrue(SheetEditorModel.isFormula("  =A1+1"))
-        XCTAssertFalse(SheetEditorModel.isFormula("42"))
-        XCTAssertFalse(SheetEditorModel.isFormula("a = b"))
+    func testFormulasAreRecognised() {
+        XCTAssertTrue(FormulaReferences.isFormula("=SUM(A1:A9)"))
+        XCTAssertTrue(FormulaReferences.isFormula("  =A1+1"))
+        XCTAssertFalse(FormulaReferences.isFormula("42"))
+        XCTAssertFalse(FormulaReferences.isFormula("a = b"))
     }
 
     // MARK: - Selection
@@ -529,7 +527,9 @@ final class SheetEditorModelTests: XCTestCase {
         let previous = MockURLProtocol.handler
         var failNext = true
         MockURLProtocol.handler = { request in
-            guard request.httpMethod == "PUT" else { return try previous!(request) }
+            // Not any PUT: an earlier test's preview can still be on its way.
+            guard request.httpMethod == "PUT", request.url?.path.hasSuffix("/autosave") == true
+            else { return try previous!(request) }
             if failNext {
                 failNext = false
                 return (HTTPURLResponse(url: request.url!, statusCode: 409,
@@ -551,6 +551,104 @@ final class SheetEditorModelTests: XCTestCase {
         // overwrites *that* revision and nothing newer.
         let last = MockURLProtocol.requests.last { $0.httpMethod == "PUT" && $0.url?.path.hasSuffix("/autosave") == true }
         XCTAssertEqual(last?.url?.query, "expectedContentVersion=9")
+    }
+
+    // MARK: - Formulas
+
+    private let sums = """
+    {"sheets":[{"name":"Q3","cells":{
+       "A1":{"id":"A1","raw":"2","value":"2"},"A2":{"id":"A2","raw":"3","value":"3"},
+       "B1":{"id":"B1","raw":"=SUM(A1:A2)","value":"5"},"B2":{"id":"B2","raw":"=B1*2","value":"10"}}},
+     {"name":"Year","cells":{"A1":{"id":"A1","raw":"='Q3'!B1+1","value":"6"}}}]}
+    """
+
+    private func value(_ id: String, tab: Int = 0) -> String? { model.file?.sheets[tab].cells[id]?.value }
+
+    /// Waits for `condition`, which a calculation in the background brings about.
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    func testChangingANumberRecalculatesWhatDependsOnItOnEveryTab() async throws {
+        try stubLoad(workbook: sums)
+        await model.load()
+
+        model.commitEdit("10", at: CellAddress("A1")!)
+
+        try await wait("the totals follow") { value("B2") == "26" }
+        XCTAssertEqual(value("B1"), "13")
+        XCTAssertEqual(value("A1", tab: 1), "14")
+
+        model.undo()
+        try await wait("and follow the undo") { value("B2") == "10" }
+        XCTAssertEqual(value("A1", tab: 1), "6")
+        // The totals were no steps of their own.
+        XCTAssertFalse(model.canUndo)
+    }
+
+    func testATypedFormulaIsCalculated() async throws {
+        try stubLoad(workbook: sums)
+        await model.load()
+
+        model.commitEdit(" =average(A1:A2)", at: CellAddress("C1")!)
+
+        try await wait("the formula has a result") { value("C1") == "2.5" }
+        XCTAssertEqual(model.activeSheet?.cells["C1"]?.raw, "=average(A1:A2)")
+    }
+
+    func testQuickEditsEndWithTheResultOfTheLast() async throws {
+        try stubLoad(workbook: sums)
+        await model.load()
+
+        for number in 1...20 { model.commitEdit(String(number), at: CellAddress("A1")!) }
+        model.selection = SheetSelection(CellAddress("A1")!)
+        model.insertRows(before: true)
+        model.commitEdit("100", at: CellAddress("A2")!)
+
+        try await wait("the last number counts") { value("B3") == "206" }
+        XCTAssertEqual(value("A1", tab: 1), "104")
+    }
+
+    func testASaveHasTheResultsOfTheEditBeforeIt() async throws {
+        try stubLoad(workbook: sums)
+        await model.load()
+
+        model.commitEdit("10", at: CellAddress("A1")!)
+        await model.flush()
+
+        XCTAssertEqual(value("B2"), "26")
+        XCTAssertFalse(model.hasUnsavedChanges, "the results were left out of the save")
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.httpMethod == "PUT"
+            && $0.url?.path.hasSuffix("/autosave") == true }.count, 1)
+    }
+
+    func testOpeningCorrectsAWrongTotalWithoutSaving() async throws {
+        try stubLoad(workbook: sums.replacingOccurrences(of: #""value":"10""#, with: #""value":"0""#))
+        await model.load()
+
+        try await wait("the total is corrected") { value("B2") == "10" }
+        XCTAssertFalse(model.hasUnsavedChanges)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    func testAFormulaTheEngineCannotWorkOutKeepsItsResultAndIsMarked() async throws {
+        try stubLoad(workbook: """
+        {"sheets":[{"cells":{"A1":{"id":"A1","raw":"3","value":"3"},
+           "B1":{"id":"B1","raw":"=2^A1","value":"8"},"B2":{"id":"B2","raw":"=B1+1","value":"9"},
+           "B3":{"id":"B3","raw":"=A1+1","value":"4"}}}]}
+        """)
+        await model.load()
+
+        try await wait("they are marked") { model.uncalculated == [["B1", "B2"]] }
+        XCTAssertEqual(value("B1"), "8")
+
+        model.commitEdit("", at: CellAddress("B1")!)
+        try await wait("the mark goes") { model.uncalculated == [[]] }
+        model.undo()
+        try await wait("and comes back") { model.uncalculated == [["B1", "B2"]] }
+        XCTAssertEqual(value("B1"), "8", "the undo brings the result back")
+        XCTAssertEqual(value("B2"), "9")
     }
 }
 

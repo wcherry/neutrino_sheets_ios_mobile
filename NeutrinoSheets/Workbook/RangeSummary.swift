@@ -4,8 +4,7 @@ import Foundation
 
 /// Epic 8 — the "live sum / count / average status bar" under a range selection.
 ///
-/// Deliberately not a formula evaluation: it reads the display values already in the file, which is
-/// exactly what makes it safe before Epic 15. Nothing here is written back to the workbook, so a
+/// Deliberately not a formula evaluation: it reads the display values already in the file. Nothing here is written back to the workbook, so a
 /// wrong answer would be a wrong *readout* rather than a corrupted cell — and there is no wrong
 /// answer to be had, because summing stored numbers needs no evaluator.
 struct RangeSummary: Equatable {

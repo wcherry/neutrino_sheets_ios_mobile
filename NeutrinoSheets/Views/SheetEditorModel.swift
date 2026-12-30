@@ -36,11 +36,15 @@ final class SheetEditorModel: ObservableObject {
     @Published private(set) var offlineCopyDate: Date?
     @Published var saveError: String?
     /// A short, self-clearing message for something worth saying but not worth interrupting for —
-    /// "3 cells pasted", or the note that pasted formulas recalculate on the web.
+    /// "Copied A1:C3".
     @Published private(set) var notice: String?
     /// Set when the server refused a save because the workbook moved on elsewhere. Surfaced to the
     /// user, never resolved silently — overwriting is not this app's decision to make.
     @Published var conflict: ConflictState?
+
+    /// Per tab: formulas showing the result they were saved with, because the engine can't work them
+    /// out, and those that read them. The grid marks them.
+    @Published private(set) var uncalculated: [Set<String>] = []
 
     /// Bumped on every recorded edit, purely so SwiftUI re-reads ``canUndo`` / ``canRedo``. The
     /// history itself is a value type inside a non-published property; without this the toolbar
@@ -95,6 +99,14 @@ final class SheetEditorModel: ObservableObject {
     /// at the moment it does, so queueing a second one behind it would upload identical bytes
     /// twice. Without this, a single edit produces two PUTs — the timer's and the flush's.
     private var isSaveQueued = false
+
+    private let formulas = FormulaEngine()
+    /// The calculations in hand, each after the one before it.
+    private var calculation: Task<Void, Never>?
+    /// Goes up with every change to the cells. Results belong to the workbook they were asked for.
+    private var calculationCount = 0
+    /// Results that arrived after a further edit, for the calculation that follows it to put in.
+    private var waitingValues: [[String: String]] = []
 
     /// Clears ``notice`` after a beat, cancelled and restarted by each new one.
     private var noticeTask: Task<Void, Never>?
@@ -189,6 +201,7 @@ final class SheetEditorModel: ObservableObject {
             selection = SheetSelection(CellAddress(column: 1, row: 1))
             history.clear()
             cutSource = nil
+            calculate()
 
             // An offline copy is read-only and its preview is the server's business.
             if offlineCopyDate == nil {
@@ -212,21 +225,20 @@ final class SheetEditorModel: ObservableObject {
 
     // MARK: - Editing
 
-    /// Commits a literal value typed into a cell.
-    ///
-    /// Phase 1 *typing* is literals only. `raw` and `value` are written to the same text, which is
-    /// correct for a literal and deliberately wrong for a formula — there is no evaluator yet
-    /// (Epic 15), so a formula typed here would be stored with a display value it does not produce.
-    /// ``isFormula(_:)`` is what the editor uses to refuse that. Paste and fill take a different
-    /// route: see ``SheetClipboard/changes(at:into:existing:)``.
+    /// Commits what was typed into a cell. A formula has no value until ``calculate(_:)`` gives it one.
     ///
     /// Cells that end up empty are removed rather than stored blank, matching what the web app
     /// writes: an empty cell is an absent key, not a key holding "".
     func commitEdit(_ text: String, at address: CellAddress) {
         guard let sheet = activeSheet else { return }
         var cell = sheet.cells[address.id] ?? SavedCell(id: address.id)
-        cell.raw = text.isEmpty ? nil : text
-        cell.value = text.isEmpty ? nil : text
+        if FormulaReferences.isFormula(text) {
+            cell.raw = text.trimmingCharacters(in: .whitespaces)
+            cell.value = nil
+        } else {
+            cell.raw = text.isEmpty ? nil : text
+            cell.value = cell.raw
+        }
 
         var changes = CellChanges()
         changes.updateValue(cell.isEmpty ? nil : cell, forKey: address.id)
@@ -253,11 +265,6 @@ final class SheetEditorModel: ObservableObject {
             changes.updateValue(cell.isEmpty ? nil : cell, forKey: address.id)
         }
         apply(changes, name: "Clear")
-    }
-
-    /// Whether text is a formula, which Phase 1 cannot evaluate.
-    static func isFormula(_ text: String) -> Bool {
-        FormulaReferences.isFormula(text)
     }
 
     // MARK: - Formatting
@@ -418,14 +425,6 @@ final class SheetEditorModel: ObservableObject {
 
         apply([activeSheetIndex: destination], name: "Paste",
               selectionAfter: SheetSelection(anchor: target.start, active: target.end))
-
-        let pastedAFormula = destination.values.contains { cell in
-            guard let raw = cell?.raw else { return false }
-            return FormulaReferences.isFormula(raw)
-        }
-        if pastedAFormula {
-            show(notice: "Pasted formulas recalculate when the sheet is opened on the web")
-        }
     }
 
     /// Issue #338 — the paste that follows a cut, as one edit across every tab it touches.
@@ -697,7 +696,6 @@ final class SheetEditorModel: ObservableObject {
                                                  options: options, all: false),
                             forKey: address.id)
         apply(changes, name: "Replace", selectionAfter: SheetSelection(address))
-        noteFormulaRewrite(in: [cell])
     }
 
     /// Replaces every occurrence everywhere on the active tab, as one edit.
@@ -711,24 +709,14 @@ final class SheetEditorModel: ObservableObject {
         guard !addresses.isEmpty else { return 0 }
 
         var changes = CellChanges()
-        var touched: [SavedCell] = []
         for address in addresses {
             guard let cell = sheet.cells[address.id] else { continue }
-            touched.append(cell)
             changes.updateValue(FindReplace.replaced(cell, query: query, with: replacement,
                                                      options: options, all: true),
                                 forKey: address.id)
         }
         apply(changes, name: "Replace All")
-        noteFormulaRewrite(in: touched)
         return changes.count
-    }
-
-    /// Says so when a replacement rewrote a formula, because its stored result was dropped with it —
-    /// the same rule, and the same wording, as a pasted formula in Epic 8.
-    private func noteFormulaRewrite(in cells: [SavedCell]) {
-        guard cells.contains(where: { FormulaReferences.isFormula($0.raw ?? "") }) else { return }
-        show(notice: "Replaced formulas recalculate when the sheet is opened on the web")
     }
 
     // MARK: - Freeze panes
@@ -849,11 +837,13 @@ final class SheetEditorModel: ObservableObject {
         switch edit.change {
         case .cells(let before, let after, let tablesBefore, let tablesAfter):
             write(undoing ? before : after, tables: undoing ? tablesBefore : tablesAfter)
+            calculate(undoing ? before : after, replacing: undoing ? after : before)
         case .workbook(let before, let after):
             if var updatedFile = file {
                 updatedFile.sheets = undoing ? before : after
                 file = updatedFile
             }
+            calculate()
         }
         // Clamped, because a tab index recorded before a delete can point past the end of the list
         // the other side of the edit restores.
@@ -938,6 +928,7 @@ final class SheetEditorModel: ObservableObject {
         historyToken &+= 1
         if let selectionAfter { selection = selectionAfter }
         hasUnsavedChanges = true
+        calculate(after, replacing: before)
     }
 
     /// Epic 10 — the funnel for an edit that rearranges the workbook rather than patching cells.
@@ -963,6 +954,8 @@ final class SheetEditorModel: ObservableObject {
         activeSheetIndex = sheetAfter
         if let selectionAfter { selection = selectionAfter }
         hasUnsavedChanges = true
+        // A resize or a colour moves no cell and renames no tab, so nothing can come out differently.
+        if before.map(\.name) != sheets.map(\.name) || before.map(\.cells) != sheets.map(\.cells) { calculate() }
     }
 
     /// Runs `transform` over the active tab and records the result. Nil backs out with no edit.
@@ -995,6 +988,89 @@ final class SheetEditorModel: ObservableObject {
             file.sheets[sheetIndex].tables = regions.isEmpty ? nil : regions
         }
         self.file = file
+    }
+
+    // MARK: - Calculating
+
+    /// Works out what depends on `changes`, or with nil the whole workbook: when it is opened, and
+    /// after an edit that moves cells or changes the tabs.
+    ///
+    /// Off the main actor, so typing never waits for it. A save does: see ``calculationsToFinish()``.
+    /// Results are not an edit of their own. Undo puts back what was typed, and that is calculated again.
+    private func calculate(_ changes: [Int: CellChanges]? = nil, replacing old: [Int: CellChanges] = [:]) {
+        guard let file else { return }
+        // Formatting changes a cell and not what is in it.
+        let edits = changes.map { changes in
+            file.sheets.indices.map { index in
+                (changes[index] ?? [:]).filter { id, cell in
+                    let before = old[index]?[id] ?? nil
+                    return cell?.raw != before?.raw || cell?.value != before?.value
+                }
+            }
+        }
+        if let edits, edits.allSatisfy(\.isEmpty) { return }
+        calculationCount += 1
+        let count = calculationCount, isEdit = edits != nil || hasUnsavedChanges
+        let previous = calculation
+        let work: () async -> FormulaEngine.Results?
+        if let edits {
+            work = { [formulas] in await formulas.edit(edits) }
+        } else {
+            let tabs = zip(sheetNames, file.sheets).map { FormulaEngine.Tab(name: $0, cells: $1.cells) }
+            work = { [formulas] in await formulas.open(tabs) }
+        }
+        calculation = Task { [weak self] in
+            await previous?.value
+            let results = await work()
+            self?.take(results, count: count, isWhole: edits == nil, isEdit: isEdit)
+        }
+    }
+
+    private func take(_ results: FormulaEngine.Results?, count: Int, isWhole: Bool, isEdit: Bool) {
+        if let results {
+            if isWhole || waitingValues.count != results.values.count {
+                waitingValues = results.values
+            } else {
+                for (index, values) in results.values.enumerated() {
+                    waitingValues[index].merge(values) { _, new in new }
+                }
+            }
+        }
+        // Cells have changed since, and may have moved. The calculation for that comes next.
+        guard count == calculationCount, var file else { return }
+        if let results { uncalculated = results.uncalculated }
+
+        var hasChanged = false
+        for (index, values) in waitingValues.enumerated() where file.sheets.indices.contains(index) {
+            for (id, value) in values {
+                // Only a formula's value is the engine's to give. What was typed stays as typed.
+                guard let cell = file.sheets[index].cells[id], cell.raw?.hasPrefix("=") == true,
+                      cell.value != value else { continue }
+                file.sheets[index].cells[id]?.value = value
+                hasChanged = true
+            }
+        }
+        waitingValues = []
+        guard hasChanged else { return }
+        self.file = file
+        // Opening a workbook is not a reason to write to it, even if today's date is in it.
+        if isEdit, isEditable { hasUnsavedChanges = true }
+    }
+
+    /// Waits for the results of the last edit, so that a save has them. Not for ever: a very large
+    /// workbook is saved as it is and again when they arrive.
+    private func calculationsToFinish() async {
+        let deadline = Date().addingTimeInterval(5)
+        while let current = calculation, Date() < deadline {
+            let count = calculationCount
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await current.value }
+                group.addTask { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+                await group.next()
+                group.cancelAll()
+            }
+            if count == calculationCount { return }
+        }
     }
 
     // MARK: - Notices
@@ -1043,6 +1119,7 @@ final class SheetEditorModel: ObservableObject {
         // Released here rather than at the end: from this point the save is reading current state,
         // so an edit that lands during the upload does need a save of its own.
         isSaveQueued = false
+        await calculationsToFinish()
         guard let file, let dek, isEditable else { return }
         // A conflict is unresolved until the user says otherwise; saving over it is exactly what
         // must not happen.

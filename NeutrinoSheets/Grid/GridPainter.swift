@@ -116,6 +116,19 @@ struct GridPainter {
 
         drawText(of: cell, in: frame, style: style, context: context)
         drawBorders(of: style, in: frame, context: context)
+        if model.uncalculated.contains(cell.id) { drawMark(in: frame, context: context) }
+    }
+
+    /// A small orange corner. The formula bar says what it means.
+    private func drawMark(in frame: CGRect, context: CGContext) {
+        let size = min(7, frame.height / 3)
+        context.setFillColor(UIColor.systemOrange.cgColor)
+        context.beginPath()
+        context.move(to: CGPoint(x: frame.maxX - size, y: frame.minY))
+        context.addLine(to: CGPoint(x: frame.maxX, y: frame.minY))
+        context.addLine(to: CGPoint(x: frame.maxX, y: frame.minY + size))
+        context.closePath()
+        context.fillPath()
     }
 
     // MARK: - Text

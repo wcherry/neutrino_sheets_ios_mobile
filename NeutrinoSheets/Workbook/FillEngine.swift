@@ -114,11 +114,8 @@ enum FillEngine {
 
             if let raw = template.raw, FormulaReferences.isFormula(raw) {
                 cell.raw = FormulaReferences.shift(raw, from: sources[index], to: destination)
-                // `value` is deliberately dropped rather than carried across. There is no evaluator
-                // until Epic 15, and the source's result is not this cell's result — storing it
-                // would put a number in the file that the formula above it does not produce. An
-                // absent value re-evaluates the moment the workbook is opened on the web, which
-                // recomputes every formula on load (`evaluateSheetMap`).
+                // `value` is deliberately dropped rather than carried across. The
+                // source's result is not this cell's result. `FormulaEngine` gives it its own.
                 cell.value = nil
             } else {
                 let text = text(of: series, at: sources.count + offset, source: texts, index: index)

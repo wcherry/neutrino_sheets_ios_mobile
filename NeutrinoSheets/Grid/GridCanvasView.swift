@@ -15,6 +15,8 @@ struct GridRenderModel {
     /// Whether the fill handle is drawn at all — it is an editing affordance, and a read-only
     /// share must not offer one.
     var showsFillHandle: Bool = false
+    /// Cells marked in the corner, because their result may be out of date.
+    var uncalculated: Set<String> = []
 }
 
 // MARK: - GridCanvasView

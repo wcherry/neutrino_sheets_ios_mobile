@@ -171,9 +171,8 @@ final class FillEngineTests: XCTestCase {
 
     // MARK: - Formulas and styles
 
-    /// A filled formula shifts its references but drops the source's *result*: there is no
-    /// evaluator yet, and a stale value would be a wrong number sitting in a shared file. The web
-    /// app recomputes every formula on load, so an absent value heals itself there.
+    /// A filled formula shifts its references but drops the source's *result*, which is
+    /// not this cell's result. The engine gives it its own.
     func testAFilledFormulaShiftsItsReferencesAndDropsTheStaleValue() {
         var cells = sheet([:])
         cells["C1"] = SavedCell(id: "C1", raw: "=A1+B1", value: "3")

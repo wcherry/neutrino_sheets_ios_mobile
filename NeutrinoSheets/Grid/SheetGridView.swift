@@ -63,6 +63,8 @@ struct SheetGridView: UIViewRepresentable {
     var hiddenRows: Set<Int> = []
     /// Epic 10 — the columns carrying a filter, marked in the header.
     var filteredColumns: Set<Int> = []
+    /// Cells marked because their result may be out of date.
+    var uncalculated: Set<String> = []
     /// Whether the headers offer their structural commands at all. Off leaves them as labels that
     /// can still be tapped to select a whole row or column, which is not an edit.
     var allowsStructure: Bool = true
@@ -102,7 +104,7 @@ struct SheetGridView: UIViewRepresentable {
     private func apply(to view: GridHostView) {
         view.apply(sheet: sheet, metrics: metrics, selection: selection,
                    showGridLines: showGridLines, frozen: frozen, hiddenRows: hiddenRows,
-                   filteredColumns: filteredColumns)
+                   filteredColumns: filteredColumns, uncalculated: uncalculated)
     }
 
     private func configure(_ view: GridHostView, context: Context) {
@@ -217,6 +219,7 @@ final class GridHostView: UIView {
     private var showGridLines = true
     private var frozen = FrozenPanes()
     private var hiddenRows: Set<Int> = []
+    private var uncalculated: Set<String> = []
 
     /// A resize drag in progress: the sheet is laid out with this size in place of the stored one,
     /// so the column moves under the finger, and nothing is written until the finger lifts. Every
@@ -341,7 +344,8 @@ final class GridHostView: UIView {
     /// rebuilt when something it depends on actually changed.
     func apply(sheet: SheetData?, metrics: GridMetrics, selection: SheetSelection?,
                showGridLines: Bool, frozen: FrozenPanes = FrozenPanes(),
-               hiddenRows: Set<Int> = [], filteredColumns: Set<Int> = []) {
+               hiddenRows: Set<Int> = [], filteredColumns: Set<Int> = [],
+               uncalculated: Set<String> = []) {
         let geometryChanged = self.sheet != sheet || baseMetrics != metrics
             || self.hiddenRows != hiddenRows || geometry == nil
         let frozenChanged = self.frozen != frozen
@@ -356,6 +360,7 @@ final class GridHostView: UIView {
         self.showGridLines = showGridLines
         self.frozen = frozen
         self.hiddenRows = hiddenRows
+        self.uncalculated = uncalculated
 
         if geometryChanged {
             rebuildGeometry()
@@ -530,7 +535,7 @@ final class GridHostView: UIView {
         let model = GridRenderModel(sheet: effectiveSheet, geometry: geometry,
                                     selection: selection, showGridLines: showGridLines,
                                     fillPreview: fillPreview,
-                                    showsFillHandle: isEditable)
+                                    showsFillHandle: isEditable, uncalculated: uncalculated)
         canvasView.model = model
         for pane in [frozenCorner, frozenRowBand, frozenColumnBand] where !pane.isHidden {
             pane.model = model

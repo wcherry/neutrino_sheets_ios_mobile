@@ -333,15 +333,8 @@ Milestone 1 deliverable: log in, import keys, browse Drive, open any spreadsheet
 edit a cell's literal value, save. **Delivered** — 134 unit tests at the time, all passing; the
 suite stands at 392 with Epics 8, 9 and 10 in.
 
-Two limits worth stating plainly:
-
-* **Formulas are refused, not mangled.** Typing `=SUM(A1:A9)` shows an explanatory alert rather than
-  saving. With no evaluator (Epic 15), a formula stored here would carry a `value` that is merely
-  its own text, and the web app would then render that text where a number belongs. Refusing is the
-  only option that cannot corrupt a shared file.
-* **Editing a literal does not recalculate the formulas that depend on it.** The dependent cells keep
-  the values the web app computed. Epic 15 is what makes this safe, and it is the reason cell editing
-  is scoped to literals in Phase 1.
+Formulas were refused in this phase, and editing a number left the totals that read it as they were.
+Epic 15 lifted both limits.
 
 ⸻
 
@@ -374,7 +367,8 @@ Goal: an editing model that suits a touchscreen rather than a transplanted deskt
   megabytes of history for a two-character edit. Capped at the web app's `MAX_HISTORY` of 100
 * ✅ Autosave on an interval from Settings
 
-A third limit joins the two above, and it is the one that made paste and fill possible at all:
+A pasted or filled formula keeps its references, moved to where it lands, and loses the source's
+result. The engine (Epic 15) gives it its own.
 
 * **A pasted or filled formula keeps its references and loses its value.** Typing a formula is still
   refused, but propagating one that is already in the file is not the same act — refusing a paste
@@ -475,9 +469,7 @@ type and the tabs an edit did not touch share storage.
   reading order rather than the browser's id-as-text ordering, which puts `AA1` before `B1`
 
 One rule carried over from Epic 8, because it is the same hazard: **a replaced formula loses its
-stored result.** Rewriting `=SUM(B1:B9)` into `=SUM(C1:C9)` while keeping the old total would put a
-number in a shared file that no longer follows from the formula beside it. The cell shows its own
-formula text here and recomputes when the workbook is next opened on the web.
+stored result**, and the engine (Epic 15) gives it a new one.
 
 A note on whole-column selection: tapping a column header selects to the grid's laid-out extent,
 not to the format's 65,536-row maximum the way the web app does. Every command walks
@@ -529,45 +521,18 @@ Mirrors what Notes and Docs already shipped; the services port with the payload 
 
 Phase 4 — Formulas & Conditional Formatting
 
-⬜ Epic 15 — Formula Engine
+✅ Epic 15 — Formula Engine
 
-The largest single work item in this roadmap. It must agree with `formula.ts` *exactly* — a
-divergence does not fail loudly, it writes a different number into a shared file.
+The app runs the web's own engine rather than a Swift port of it. `wcherry/neutrino` bundles
+`formula.ts` and what it needs into one script, `scripts/sync-formula-engine.sh` copies that here with
+its test workbooks, and `FormulaEngine` runs it in JavaScriptCore. Two implementations of some 80
+functions would drift apart, and the drift would be a wrong number in a shared file.
 
-* ⬜ Tokenizer, parser, evaluator
-* ⬜ Cell / range / cross-sheet references, absolute and relative
-* ⬜ Dependency graph, topological recalculation, circular-reference detection
-* ⬜ Error values (`#DIV/0!`, `#REF!`, `#VALUE!`, `#N/A`, `#NAME?`)
-* ⬜ Math & stats: `SUM AVERAGE COUNT COUNTA MIN MAX MEDIAN MOD ABS ROUND ROUNDUP ROUNDDOWN STDEV
-  STDEV.P STDEV.S STDEVP`
-* ⬜ Logic: `IF IFS IFERROR AND OR NOT`
-* ⬜ Conditional aggregates: `SUMIF SUMIFS COUNTIF COUNTIFS AVERAGEIF AVERAGEIFS`
-* ⬜ Lookup & arrays: `VLOOKUP HLOOKUP XLOOKUP INDEX MATCH OFFSET FILTER SORT SORTBY UNIQUE SEQUENCE
-  RANDARRAY`
-* ⬜ Text: `LEFT RIGHT MID LEN FIND SEARCH SUBSTITUTE TRIM UPPER LOWER PROPER CONCAT CONCATENATE
-  TEXTJOIN`
-* ⬜ Dates: `TODAY NOW DATE DAY MONTH YEAR DATEDIF DATEADD TIMEADD EOMONTH NETWORKDAYS WORKDAY`
-* ⬜ Finance: `PMT NPV IRR`
+* ✅ Every function, reference and error value the web has, with the same results
+* ✅ An edit recalculates what depends on it, on every tab, in the background; a save waits for it
+* ✅ A formula the engine can't work out keeps its saved result and is marked, with whatever reads it
 * ⬜ Autocomplete and the function helper
-* ⬜ **Differential test suite** — the same fixture workbook evaluated by `formula.ts` and by the
-  Swift port, asserted cell-for-cell. Non-negotiable; nothing else catches drift
-
-⬜ Epic 16 — Conditional Formatting
-
-* ⬜ Rendering all 13 rule kinds: single colour, colour scale, data bar, icon set,
-  duplicates/uniques, top/bottom, average, formula, progress bar, status indicator, heat map, theme
-  colour, named variable
-* ⬜ `stopIfTrue` ordering
-* ⬜ Rule authoring UI
-* ⬜ Named variables and saved templates
-
-⬜ Epic 17 — Named Ranges
-
-* ⬜ Create against `POST /api/v1/sheets/{id}/named-ranges` — one of the three things that survived
-  the drive refactor and is still sheet-specific
-* ⬜ Use in formulas
-* ⬜ Range embed via `GET /api/v1/sheets/{id}/embed/{named_range_id}`, which returns a 2-D array of
-  display values
+* ✅ **Shared test workbooks** — results written by the web's code, checked here in `FormulaEngineTests`
 
 ⸻
 
@@ -757,9 +722,8 @@ The MVP is complete when a user can:
 * ✅ Create, rename, move, duplicate and delete spreadsheets
 * ✅ Open any spreadsheet made on the web and see it render correctly — styles, number formats,
   merges, multiple tabs
-* ⚠️ Edit cell **values** — typing, range selection, fill, cut/copy/paste, undo/redo, autosave
-  back to Drive. Typing a formula is refused until Epic 15; a pasted or filled one keeps its
-  references and drops its stale value, and recomputes when the sheet is next opened on the web
+* ✅ Edit cell values and formulas — typing, range selection, fill, cut/copy/paste, undo/redo, autosave
+  back to Drive
 * ✅ Encrypt all content before upload and decrypt it locally after download
 * ✅ Save without ever destroying charts, conditional formats or table regions the phone cannot yet
   render
@@ -770,9 +734,8 @@ The MVP is complete when a user can:
 
 Risks
 
-1. **Formula-engine divergence.** Two independent implementations of ~80 functions over one shared
-   file. Mitigated only by the differential test suite in Epic 15 — treat it as part of the epic, not
-   as follow-up work.
+1. **Formula-engine divergence.** Avoided by running the web's engine. What remains is a copy that is
+   out of date: run `scripts/sync-formula-engine.sh --check` before a release.
 2. **Grid performance.** SwiftUI cannot carry this. Committing to a UIKit-backed grid in Epic 6 is a
    deliberate architectural choice, and retrofitting it later would be a rewrite.
 3. **Destructive saves.** The phone will always understand less of the format than the web app does.

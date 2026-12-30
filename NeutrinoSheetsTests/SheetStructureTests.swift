@@ -398,7 +398,7 @@ final class SheetStructureTests: XCTestCase {
         XCTAssertEqual(cell("A2")?.value, "draft two")
     }
 
-    func testReplacingAFormulaSaysItWillRecalculate() async throws {
+    func testAReplacedFormulaLosesItsOldResult() async throws {
         try await load(#"""
         {"sheets":[{"name":"Q3","cells":{
           "A1":{"id":"A1","raw":"=SUM(B1:B9)","value":"42"}}}]}
@@ -408,8 +408,6 @@ final class SheetStructureTests: XCTestCase {
 
         XCTAssertEqual(cell("A1")?.raw, "=SUM(C1:C9)")
         XCTAssertNil(cell("A1")?.value)
-        XCTAssertEqual(model.notice,
-                       "Replaced formulas recalculate when the sheet is opened on the web")
     }
 
     // MARK: - Tabs
