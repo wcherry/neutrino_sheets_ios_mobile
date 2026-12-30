@@ -185,6 +185,11 @@ final class SheetContentService: ObservableObject {
         // A spreadsheet whose key ref failed to store is unreadable, so this is allowed to throw
         // rather than being fire-and-forget.
         try await storeFileKey(fileID: created.id, sealedFileKey: try sealDEK(dek), token: token)
+        // Everyone else the folder says must open its files: a folder link, a personal access token's
+        // agent, the owner of a shared folder (neutrino#363). Best effort; it never fails the create.
+        await FolderKeyRecipients.sealNewFile(fileID: created.id, dek: dek,
+                                              folderID: created.folderId ?? parentID,
+                                              baseURL: baseURL, token: token, session: session)
         logger.debug("createSpreadsheet succeeded: id=\(created.id, privacy: .public)")
 
         var item = SheetItem(
@@ -273,6 +278,11 @@ final class SheetContentService: ObservableObject {
         let token = try await authorizedToken()
         let (dek, sealed) = try await resolveDEK(fileID: fileID, token: token)
         let isNewKey = sealed == nil
+        if isNewKey {
+            // The file had no key until now, so nobody else its folder names has one either.
+            await FolderKeyRecipients.sealNewFile(fileID: fileID, dek: dek, folderID: info.folderID,
+                                                  baseURL: baseURL, token: token, session: session)
+        }
         let stored = try await fetchEncryptedContent(fileID: fileID, token: token)
 
         var needsInitialEncryption = false
