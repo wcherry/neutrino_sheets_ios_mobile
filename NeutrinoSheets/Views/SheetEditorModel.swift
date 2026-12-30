@@ -105,6 +105,8 @@ final class SheetEditorModel: ObservableObject {
     private var calculation: Task<Void, Never>?
     /// Goes up with every change to the cells. Results belong to the workbook they were asked for.
     private var calculationCount = 0
+    /// The newest calculation of the whole workbook. What was asked before it need not be done.
+    private var wholeCalculation = 0
     /// Results that arrived after a further edit, for the calculation that follows it to put in.
     private var waitingValues: [[String: String]] = []
 
@@ -1010,6 +1012,7 @@ final class SheetEditorModel: ObservableObject {
         }
         if let edits, edits.allSatisfy(\.isEmpty) { return }
         calculationCount += 1
+        if edits == nil { wholeCalculation = calculationCount }
         let count = calculationCount, isEdit = edits != nil || hasUnsavedChanges
         let previous = calculation
         let work: () async -> FormulaEngine.Results?
@@ -1021,8 +1024,9 @@ final class SheetEditorModel: ObservableObject {
         }
         calculation = Task { [weak self] in
             await previous?.value
+            guard let self, count >= self.wholeCalculation else { return }
             let results = await work()
-            self?.take(results, count: count, isWhole: edits == nil, isEdit: isEdit)
+            self.take(results, count: count, isWhole: edits == nil, isEdit: isEdit)
         }
     }
 
