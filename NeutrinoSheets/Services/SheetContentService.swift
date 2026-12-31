@@ -501,13 +501,16 @@ final class SheetContentService: ObservableObject {
     /// Stores `jpeg` as the workbook's Drive preview — the picture of its first page the Drive
     /// grid shows.
     ///
-    /// Unlike the content it is not encrypted: the server cannot draw a workbook it cannot read, so
-    /// the preview is the one picture of it that is stored in the clear, exactly like the
-    /// thumbnail an upload carries.
+    /// Sealed with the file's own key, like the content. A file without a key has readable content, and
+    /// its preview is readable too.
     func setPreview(_ jpeg: Data, for fileID: String) async throws {
         let token = try await authorizedToken()
         var request = try makeRequest(method: "PUT", path: DriveThumbnail.path(fileID: fileID), token: token)
-        DriveThumbnail.prepare(&request, jpeg: jpeg)
+        var picture = jpeg
+        if let key = try await fetchSealedDEK(fileID: fileID, token: token) {
+            picture = try SealedThumbnail.seal(jpeg, dek: unsealDEK(key.sealed, keyVersion: key.keyVersion, fileID: fileID))
+        }
+        DriveThumbnail.prepare(&request, jpeg: picture)
         let (data, response) = try await data(for: request)
         try Self.checkStatus(response, data: data)
     }
