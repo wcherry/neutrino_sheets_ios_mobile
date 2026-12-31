@@ -34,6 +34,7 @@ struct VaultUnlockView: View {
 
                 Image(systemName: "lock.open.fill")
                     .font(.system(size: 64))
+                    .accessibilityHidden(true)
                     .foregroundStyle(.secondary)
 
                 Text("Unlock Your Files")

@@ -1,4 +1,5 @@
 import SwiftUI
+import NeutrinoUI
 
 // MARK: - GridIndex
 
@@ -251,7 +252,7 @@ struct ColumnFilterView: View {
                                                                               : .secondary)
                                 Text(value.isEmpty ? "(Blanks)" : value)
                                     .foregroundStyle(value.isEmpty ? .secondary : .primary)
-                                    .lineLimit(1)
+                                    .lineLimitUnlessLarge(1)
                             }
                         }
                     }

@@ -1,6 +1,7 @@
 import SwiftUI
 import NeutrinoCore
 import NeutrinoPrint
+import NeutrinoUI
 
 // MARK: - SheetEditorView
 
@@ -270,6 +271,9 @@ struct SheetEditorView: View {
                     .onTapGesture {
                         if let active = model.selection?.active { beginEditing(active) }
                     }
+                    .accessibilityLabel("Cell contents")
+                    .accessibilityValue(model.selectedCell?.editableText ?? "Empty")
+                    .accessibilityAddTraits(.isButton)
 
                 if let active = model.selection?.active, uncalculatedCells.contains(active.id) {
                     Button {
@@ -321,6 +325,7 @@ struct SheetEditorView: View {
                         )
                         .foregroundStyle(index == model.activeSheetIndex ? Color.accentColor : Color.secondary)
                     }
+                    .accessibilityAddTraits(index == model.activeSheetIndex ? .isSelected : [])
                     .contextMenu { tabMenu(at: index) }
                 }
 
@@ -420,12 +425,12 @@ struct SheetEditorView: View {
             if let summary {
                 Text(summary.statusText)
                     .font(.caption2.monospacedDigit())
-                    .lineLimit(1)
+                    .lineLimitUnlessLarge(1)
                     .minimumScaleFactor(0.8)
                     .accessibilityLabel(summary.statusText)
             } else if let notice {
                 Image(systemName: "info.circle")
-                Text(notice).lineLimit(1)
+                Text(notice).lineLimitUnlessLarge(1)
             } else {
                 saveStatus
             }
@@ -454,7 +459,7 @@ struct SheetEditorView: View {
                 Text("Unsaved changes")
             } else if let saveError = model.saveError {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                Text(saveError).lineLimit(1)
+                Text(saveError).lineLimitUnlessLarge(1)
             } else if !model.isEditable {
                 Image(systemName: "eye")
                 Text(readOnlyReason)
@@ -478,6 +483,7 @@ struct SheetEditorView: View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 36))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text(message)
                 .font(.callout)
