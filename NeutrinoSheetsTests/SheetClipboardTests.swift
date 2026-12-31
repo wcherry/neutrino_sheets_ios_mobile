@@ -83,7 +83,7 @@ final class SheetClipboardTests: XCTestCase {
         let changes = clipboard.changes(at: CellAddress("C2")!, into: range("C2"), existing: [:])
 
         XCTAssertEqual(changes["C2"]??.raw, "=A2+$B$1")
-        // No evaluator until Epic 15, so the source's result is not carried across.
+        // The source's result is not this cell's result.
         XCTAssertNil(changes["C2"]??.value)
     }
 
@@ -135,8 +135,7 @@ final class SheetClipboardTests: XCTestCase {
     }
 
     /// Text from another app arrives verbatim, `=` and all — but no display value is invented for
-    /// it. There is no evaluator here, so the cell shows its own text and the web computes it on
-    /// open; a made-up value would be a wrong number in a shared file.
+    /// it: the engine calculates it once it is in the workbook.
     func testAFormulaLookingStringFromAnotherAppKeepsItsTextAndNoValue() {
         let clipboard = SheetClipboard.fromTabSeparated("=SUM(A1:A9)")
         let changes = clipboard?.changes(at: CellAddress("C3")!, into: range("C3"), existing: [:])

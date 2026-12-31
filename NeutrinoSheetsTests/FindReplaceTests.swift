@@ -92,7 +92,7 @@ final class FindReplaceTests: XCTestCase {
     }
 
     func testARewrittenFormulaDropsItsStaleResult() {
-        // There is no evaluator until Epic 15. Keeping "42" beside a formula that no longer
+        // The engine gives the new formula its result. Keeping "42" beside a formula that no longer
         // produces it is the one outcome that silently corrupts a shared workbook.
         let cell = SavedCell(id: "A1", raw: "=SUM(B1:B9)", value: "42")
         let replaced = FindReplace.replaced(cell, query: "B", with: "C",

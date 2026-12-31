@@ -73,11 +73,8 @@ enum FindReplace {
 
     /// The cell a replacement produces, or nil when it would be left holding nothing.
     ///
-    /// A **formula loses its stored result**, exactly as a pasted one does (Epic 8). There is no
-    /// evaluator yet, so rewriting `=SUM(A1:A9)` into `=SUM(B1:B9)` while keeping the old total
-    /// would put a number in a shared file that no longer follows from the formula beside it. The
-    /// cell shows its own formula text here and recomputes the moment the workbook is opened on the
-    /// web, which re-evaluates every formula on load.
+    /// A **formula loses its stored result**, exactly as a pasted one does (Epic 8): the
+    /// old total does not follow from the new formula. ``FormulaEngine`` gives it its own.
     static func replaced(_ cell: SavedCell, query: String, with replacement: String,
                          options: Options, all: Bool) -> SavedCell? {
         var updated = cell

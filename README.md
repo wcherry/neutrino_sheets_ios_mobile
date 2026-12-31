@@ -63,9 +63,10 @@ Once you're signed in, the app is a Drive browser plus a spreadsheet editor:
 - **Drive previews.** The app draws a workbook's Drive thumbnail from its first sheet, since the
   server only ever sees ciphertext.
 
-There is no formula engine yet. Cells show the value the web app last calculated, and formulas
-pasted on a phone recalculate the next time the workbook is opened on the web. That, along with
-sync, version history, sharing, charts, conditional formatting and the rest, is tracked epic by
+Formulas are calculated on the phone by the web app's own engine, `formula-engine.js`, which
+`scripts/sync-formula-engine.sh` copies from `wcherry/neutrino`. Don't edit the copy.
+
+Sync, version history, sharing, charts, conditional formatting and the rest are tracked epic by
 epic in [`agent_docs/road_map.md`](agent_docs/road_map.md).
 
 ## How it fits the platform

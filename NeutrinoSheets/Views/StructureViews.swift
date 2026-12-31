@@ -106,12 +106,8 @@ struct FindReplaceView: View {
                             Button("Replace\u{2026}") { showsReplace = true }
                         }
                     } footer: {
-                        // Said before it happens rather than after: a user replacing across a
-                        // spreadsheet they share should know the formulas go stale here and come
-                        // back on the web, not discover it.
                         if showsReplace {
-                            Text("Searches what was typed, so formulas match as text. A replaced "
-                                 + "formula recalculates when the sheet is next opened on the web.")
+                            Text("Searches what was typed, so formulas match as text.")
                         }
                     }
                 }

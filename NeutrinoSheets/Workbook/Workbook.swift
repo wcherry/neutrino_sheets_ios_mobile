@@ -102,10 +102,8 @@ struct SavedCell: Codable, Hashable {
     var raw: String?
     /// The pre-computed display value.
     ///
-    /// This is why a *viewer* can ship before the formula engine does (Epic 15): the web app
-    /// evaluates every formula and stores the result here, so rendering a workbook correctly needs
-    /// no evaluation at all. It is also why an iOS edit to a cell that other formulas depend on
-    /// cannot recompute them yet — Phase 1 edits literals, and Epic 15 is what makes the rest safe.
+    /// For a formula, the result ``FormulaEngine`` gave it, here or on the web. Stored so that a
+    /// workbook can be drawn before anything is calculated.
     var value: String?
     var cellStyle: CellStyle?
 

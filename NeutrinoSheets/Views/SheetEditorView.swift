@@ -39,7 +39,7 @@ struct SheetEditorView: View {
     @State private var editingAddress: CellAddress?
     @State private var isEditorFocused = false
     @State private var showRename = false
-    @State private var formulaWarning = false
+    @State private var showsUncalculatedNote = false
     /// Epic 9 — the full formatting sheet, opened from the format bar or the actions menu.
     @State private var showFormatSheet = false
     /// Epic 10 — find & replace, the per-column filter list, and the two tab dialogs. Each holds
@@ -128,11 +128,11 @@ struct SheetEditorView: View {
                     }
                 }
             }
-            .alert("Formulas aren\u{2019}t supported yet", isPresented: $formulaWarning) {
+            .alert("This result may be out of date", isPresented: $showsUncalculatedNote) {
                 Button("OK", role: .cancel) { }
             } message: {
-                Text("This version can edit values but not formulas. A formula typed here would be "
-                     + "saved with the wrong result, so it is refused. Edit formulas on the web for now.")
+                Text("Sheets can\u{2019}t work out this formula, or one that it reads. It shows the "
+                     + "result that was saved with the spreadsheet.")
             }
             .alert(item: $model.conflict) { conflict in
                 conflictAlert(conflict)
@@ -180,6 +180,7 @@ struct SheetEditorView: View {
                     frozen: model.frozen,
                     hiddenRows: model.filteredRows,
                     filteredColumns: Set(model.columnFilters.columns),
+                    uncalculated: uncalculatedCells,
                     allowsStructure: FeatureFlags.structure,
                     isEditable: model.isEditable,
                     isEditingCell: editingText != nil,
@@ -217,6 +218,11 @@ struct SheetEditorView: View {
     /// handle is: a viewer should get a viewer, not an editor whose every control does nothing.
     private var showsFormatBar: Bool {
         FeatureFlags.formatting && settings.showFormatBar && model.isEditable
+    }
+
+    /// The active tab's cells whose result may be out of date.
+    private var uncalculatedCells: Set<String> {
+        model.uncalculated.indices.contains(model.activeSheetIndex) ? model.uncalculated[model.activeSheetIndex] : []
     }
 
     // MARK: - Formula bar
@@ -264,6 +270,16 @@ struct SheetEditorView: View {
                     .onTapGesture {
                         if let active = model.selection?.active { beginEditing(active) }
                     }
+
+                if let active = model.selection?.active, uncalculatedCells.contains(active.id) {
+                    Button {
+                        showsUncalculatedNote = true
+                    } label: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                    .accessibilityLabel("This result may be out of date")
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -787,14 +803,6 @@ struct SheetEditorView: View {
 
         if case .cancelled = commit {
             cancelEditing()
-            return
-        }
-
-        // Refused rather than mangled: with no evaluator, storing a formula would write a `value`
-        // that is simply the formula's text, and the web app would then show that text where a
-        // number belongs. See `SheetEditorModel.commitEdit`.
-        guard !SheetEditorModel.isFormula(text) else {
-            formulaWarning = true
             return
         }
 

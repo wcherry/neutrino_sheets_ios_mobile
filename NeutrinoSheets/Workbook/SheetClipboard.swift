@@ -82,10 +82,8 @@ struct SheetClipboard: Codable, Hashable {
 
     /// The cells this block writes when pasted with its top-left corner at `origin`.
     ///
-    /// Formulas are decoded against wherever they land, and their stored value is dropped: with no
-    /// evaluator until Epic 15, the source's result is not this cell's result. An absent value is
-    /// recomputed the moment the workbook is opened on the web, which re-evaluates every formula on
-    /// load; a stale one would be a wrong number sitting in a shared file.
+    /// Formulas are decoded against wherever they land, and their stored value is dropped: the
+    /// source's result is not this cell's result. ``FormulaEngine`` gives it its own.
     func changes(at origin: CellAddress, into selection: CellRange,
                  existing cells: [String: SavedCell]) -> CellChanges {
         guard rows > 0, columns > 0 else { return [:] }
@@ -135,10 +133,8 @@ struct SheetClipboard: Codable, Hashable {
 
     /// Reads a block out of tab-separated text — anything copied in another app.
     ///
-    /// The text is stored exactly as it arrived, including a leading `=`. Nothing is evaluated
-    /// here, and nothing needs to be: a cell whose raw entry starts with `=` and whose value is
-    /// absent renders as its own text on this device and is computed the moment the workbook is
-    /// opened on the web. Inventing a display value for it is the one thing that would be wrong.
+    /// The text is stored exactly as it arrived, including a leading `=`. No value is
+    /// given to a formula here: ``FormulaEngine`` calculates it once it is in the workbook.
     static func fromTabSeparated(_ text: String) -> SheetClipboard? {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
