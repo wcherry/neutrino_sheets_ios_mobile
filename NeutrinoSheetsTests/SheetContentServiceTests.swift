@@ -70,6 +70,25 @@ final class SheetContentServiceTests: XCTestCase {
         """.utf8)
     }
 
+    // MARK: - Preview
+
+    /// Sealed with the file's own key, so the server can't see it (neutrino#383). A file without a key
+    /// is readable itself, and so is its preview.
+    func testThePreviewIsSealedWithTheFilesKey() async throws {
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 1]), dek = DriveFileCrypto.newDEK()
+        let key = try service.sealDEK(dek)
+        let ref = Data("{\"encrypted_file_key\":\"\(key.sealed)\",\"key_version\":\(key.keyVersion)}".utf8)
+        for status in [200, 404] {
+            MockURLProtocol.reset()
+            MockURLProtocol.route([
+                (suffix: "/key", statusCode: status, body: ref), (suffix: "/thumbnail", statusCode: 200, body: Data()),
+            ])
+            try await service.setPreview(jpeg, for: "file-1")
+            let sent = try XCTUnwrap(MockURLProtocol.bodies.last)
+            XCTAssertEqual(status == 200 ? try SealedThumbnail.open(sent, dek: dek) : sent, jpeg)
+        }
+    }
+
     // MARK: - Create (consequence 1)
 
     /// Create, key, body. The client supplies the id; the body has to be written by the client
