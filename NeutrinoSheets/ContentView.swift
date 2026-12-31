@@ -137,7 +137,7 @@ struct OfflineView: View {
     var body: some View {
         Group {
             if copies.isEmpty {
-                emptyState
+                CenteredScrollView { emptyState }
             } else {
                 List {
                     Section {
@@ -162,7 +162,7 @@ struct OfflineView: View {
     private func row(_ copy: SheetContentService.OfflineCopy) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(copy.item.displayName)
-                .lineLimit(1)
+                .lineLimitUnlessLarge(1)
             Text("Kept \(copy.storedAt.formatted(.relative(presentation: .named)))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -173,6 +173,7 @@ struct OfflineView: View {
         VStack(spacing: 12) {
             Image(systemName: networkMonitor.isOnline ? "arrow.down.circle" : "wifi.slash")
                 .font(.system(size: 40))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text("No offline spreadsheets")
                 .font(.headline)

@@ -368,7 +368,7 @@ struct DevicesView: View {
                 ForEach(deviceService.sessions) { session in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
-                            Text(session.displayName).lineLimit(1)
+                            Text(session.displayName).lineLimitUnlessLarge(1)
                             if session.isCurrentDevice {
                                 Text("This device")
                                     .font(.caption2)

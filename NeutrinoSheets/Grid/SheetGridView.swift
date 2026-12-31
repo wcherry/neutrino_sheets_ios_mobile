@@ -249,6 +249,8 @@ final class GridHostView: UIView {
 
     private var fillPanGesture: UIPanGestureRecognizer?
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
+    /// What VoiceOver was last given. See ``GridElement``.
+    private var gridElements: [GridElement.Place: GridElement] = [:]
     /// Set while a header menu is being raised, so the one interaction can serve both menus.
     private var pendingHeaderMenu: (axis: GridHeaderView.Axis, index: Int)?
 
@@ -1134,6 +1136,230 @@ final class GridHostView: UIView {
     }
 }
 
+// MARK: - GridHostView + VoiceOver
+
+/// What ``GridElement`` asks. Everything a finger can do here by dragging, holding or tapping twice has
+/// to be an action as well, because none of those gestures reach the grid while VoiceOver is on.
+extension GridHostView {
+
+    override var accessibilityElements: [Any]? {
+        get {
+            guard let geometry, let span = accessibleSpan() else { return [] }
+            let columns = span.columns.filter { geometry.width(ofColumn: $0) > 0 }
+            let rows = span.rows.filter { geometry.height(ofRow: $0) > 0 }
+            var places = columns.map(GridElement.Place.column)
+            for row in rows {
+                places.append(.row(row))
+                for column in columns {
+                    let address = CellAddress(column: column, row: row)
+                    if isShown(address) { places.append(.cell(address)) }
+                }
+            }
+            // Kept from one time to the next: VoiceOver follows the object, and a new one for the same
+            // cell would lose its place.
+            var kept: [GridElement.Place: GridElement] = [:]
+            for place in places { kept[place] = gridElements[place] ?? GridElement(place, in: self) }
+            gridElements = kept
+            return places.compactMap { kept[$0] }
+        }
+        set {}
+    }
+
+    /// What is on screen and one more in each direction, so that there is always a next cell to move to;
+    /// moving to it scrolls. Frozen rows and columns come first, once.
+    private func accessibleSpan() -> (columns: [Int], rows: [Int])? {
+        guard let geometry, scrollView.bounds.width > 0 else { return nil }
+        let layout = paneLayout
+        let shown = geometry.visibleRange(in: CGRect(origin: layout.mainContentOrigin, size: layout.mainFrame.size))
+        func span(_ range: ClosedRange<Int>, frozen: Int, last: Int) -> [Int] {
+            let from = max(frozen + 1, range.lowerBound - 1)
+            return Array(1..<(frozen + 1)) + (from <= last ? Array(from...min(last, max(from, range.upperBound + 1))) : [])
+        }
+        return (span(shown.columns, frozen: frozen.columns, last: geometry.extent.columns),
+                span(shown.rows, frozen: frozen.rows, last: geometry.extent.rows))
+    }
+
+    /// False for a cell under a merged one, and for a hidden row or column.
+    private func isShown(_ address: CellAddress) -> Bool {
+        guard let geometry, geometry.width(ofColumn: address.column) > 0,
+              geometry.height(ofRow: address.row) > 0 else { return false }
+        guard let anchor = sheet?.cells[address.id]?.mergeAnchor else { return true }
+        return anchor == address.id
+    }
+
+    func accessibilityRect(of place: GridElement.Place) -> CGRect {
+        guard let geometry else { return .zero }
+        let offset = scrollView.contentOffset
+        func x(_ column: Int) -> CGFloat { scrollView.frame.minX + geometry.x(ofColumn: column) - (column > frozen.columns ? offset.x : 0) }
+        func y(_ row: Int) -> CGFloat { scrollView.frame.minY + geometry.y(ofRow: row) - (row > frozen.rows ? offset.y : 0) }
+        switch place {
+        case .cell(let address):
+            let cell = sheet?.cells[address.id]
+            let size = geometry.rect(for: address, colSpan: cell?.colSpan ?? 1, rowSpan: cell?.rowSpan ?? 1).size
+            return CGRect(origin: CGPoint(x: x(address.column), y: y(address.row)), size: size)
+        case .column(let index):
+            return CGRect(x: x(index), y: 0, width: geometry.width(ofColumn: index), height: columnHeader.frame.height)
+        case .row(let index):
+            return CGRect(x: 0, y: y(index), width: rowHeader.frame.width, height: geometry.height(ofRow: index))
+        }
+    }
+
+    func accessibilityValue(of place: GridElement.Place) -> String? {
+        switch place {
+        case .column(let index):
+            return columnHeader.filteredColumns.contains(index) ? "Filtered" : nil
+        case .row:
+            return nil
+        case .cell(let address):
+            guard let cell = sheet?.cells[address.id] else { return "Empty" }
+            let text = CellFormatter.display(cell.value ?? cell.raw, style: cell.cellStyle)
+            return [text.isEmpty ? "Empty" : text,
+                    FormulaReferences.isFormula(cell.raw ?? "") ? "formula" : nil,
+                    uncalculated.contains(address.id) ? "may be out of date" : nil]
+                .compactMap { $0 }.joined(separator: ", ")
+        }
+    }
+
+    func accessibilityHint(of place: GridElement.Place) -> String? {
+        guard case .cell(let address) = place, isEditable else { return nil }
+        return selection == SheetSelection(address) ? "Double tap to edit" : "Double tap to select"
+    }
+
+    func accessibilityTraits(of place: GridElement.Place) -> UIAccessibilityTraits {
+        switch place {
+        case .cell(let address): return selection?.range.contains(address) == true ? .selected : []
+        case .column(let index): return selection?.range.columns.contains(index) == true ? [.header, .selected] : .header
+        case .row(let index):    return selection?.range.rows.contains(index) == true ? [.header, .selected] : .header
+        }
+    }
+
+    /// Selects; on the cell that is already selected, edits.
+    func accessibilityActivate(_ place: GridElement.Place) -> Bool {
+        switch place {
+        case .cell(let address):
+            if selection == SheetSelection(address) { onActivate(address) } else { update(selection: SheetSelection(address)) }
+        case .column(let index): selectColumns(index...index)
+        case .row(let index):    selectRows(index...index)
+        }
+        return true
+    }
+
+    /// The menus a held finger raises, and what a drag does: extend the selection, and fill.
+    func accessibilityActions(of place: GridElement.Place) -> [UIAccessibilityCustomAction] {
+        switch place {
+        case .cell(let address):
+            var actions: [UIAccessibilityCustomAction] = []
+            if isEditable {
+                actions.append(UIAccessibilityCustomAction(name: "Edit") { [weak self] _ in
+                    self?.update(selection: SheetSelection(address))
+                    self?.onActivate(address)
+                    return true
+                })
+            }
+            if let selection, selection.active != address {
+                let range = CellRange(selection.anchor, address)
+                actions.append(UIAccessibilityCustomAction(name: "Select \(range.address)") { [weak self] _ in
+                    self?.update(selection: SheetSelection(anchor: selection.anchor, active: address))
+                    return true
+                })
+                if isEditable, !selection.range.contains(address),
+                   address.column == selection.range.end.column || address.row == selection.range.end.row {
+                    actions.append(UIAccessibilityCustomAction(name: "Fill \(selection.range.address) to here") { [weak self] _ in
+                        self?.onFill(selection.range.union(CellRange(address, address)))
+                        return true
+                    })
+                }
+            }
+            return actions + customActions(from: cellMenu()) { [weak self] in
+                if self?.selection?.range.contains(address) != true { self?.update(selection: SheetSelection(address)) }
+            }
+        case .column(let index):
+            guard allowsStructure else { return [] }
+            return customActions(from: headerMenu(axis: .columns, index: index)) { [weak self] in
+                if self?.selection?.range.columns.contains(index) != true { self?.selectColumns(index...index) }
+            }
+        case .row(let index):
+            guard allowsStructure else { return [] }
+            return customActions(from: headerMenu(axis: .rows, index: index)) { [weak self] in
+                if self?.selection?.range.rows.contains(index) != true { self?.selectRows(index...index) }
+            }
+        }
+    }
+
+    /// The menu's own actions, so that the two can't drift apart. They act on the selection, which has
+    /// to be on the element first.
+    private func customActions(from menu: UIMenu, selecting select: @escaping () -> Void) -> [UIAccessibilityCustomAction] {
+        menu.children.flatMap { child -> [UIAccessibilityCustomAction] in
+            if let menu = child as? UIMenu { return customActions(from: menu, selecting: select) }
+            guard let action = child as? UIAction, !action.attributes.contains(.disabled) else { return [] }
+            return [UIAccessibilityCustomAction(name: action.title) { _ in
+                select()
+                action.performWithSender(nil, target: nil)
+                return true
+            }]
+        }
+    }
+
+    func accessibilityFocusMoved(to address: CellAddress) {
+        let before = scrollView.contentOffset
+        scrollTo(address, animated: false)
+        guard scrollView.contentOffset != before else { return }
+        // What can be reached next has changed; the place in it hasn't.
+        UIAccessibility.post(notification: .layoutChanged, argument: gridElements[.cell(address)])
+    }
+
+    /// Three fingers move a screen at a time.
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        guard let geometry else { return false }
+        let page = paneLayout.mainFrame.size
+        var offset = scrollView.contentOffset
+        switch direction {
+        case .up, .previous: offset.y -= page.height
+        case .down, .next:   offset.y += page.height
+        case .left:          offset.x -= page.width
+        case .right:         offset.x += page.width
+        @unknown default:    return false
+        }
+        offset.x = min(max(0, offset.x), max(0, scrollView.contentSize.width - scrollView.bounds.width))
+        offset.y = min(max(0, offset.y), max(0, scrollView.contentSize.height - scrollView.bounds.height))
+        guard offset != scrollView.contentOffset else { return false }
+        scrollView.setContentOffset(offset, animated: false)
+        let shown = geometry.visibleRange(in: CGRect(origin: paneLayout.mainContentOrigin, size: page))
+        UIAccessibility.post(notification: .pageScrolled, argument:
+            "Rows \(shown.rows.lowerBound) to \(shown.rows.upperBound), columns "
+            + "\(CellAddress.columnLetters(shown.columns.lowerBound)) to \(CellAddress.columnLetters(shown.columns.upperBound))")
+        return true
+    }
+
+    /// Swiping goes along a row. These go down a column, and past the empty cells.
+    override var accessibilityCustomRotors: [UIAccessibilityCustomRotor]? {
+        get {
+            [rotor("Column") { [weak self] address, forward in
+                guard let self else { return nil }
+                return GridRotor.inColumn(from: address, forward: forward, extent: self.geometry?.extent.rows ?? 0, isShown: self.isShown)
+            }, rotor("Filled Cells") { [weak self] address, forward in
+                guard let self else { return nil }
+                let filled = (self.sheet?.cells ?? [:]).filter { !($0.value.raw ?? "").isEmpty }.keys.compactMap { CellAddress($0) }
+                return GridRotor.filled(from: address, forward: forward, in: filled.filter(self.isShown))
+            }]
+        }
+        set {}
+    }
+
+    private func rotor(_ name: String,
+                       next: @escaping (CellAddress, Bool) -> CellAddress?) -> UIAccessibilityCustomRotor {
+        UIAccessibilityCustomRotor(name: name) { [weak self] predicate in
+            guard let self else { return nil }
+            var from = self.selection?.active ?? CellAddress(column: 1, row: 1)
+            if let element = predicate.currentItem.targetElement as? GridElement, case .cell(let address) = element.place { from = address }
+            guard let address = next(from, predicate.searchDirection == .next) else { return nil }
+            self.scrollTo(address, animated: false)
+            _ = self.accessibilityElements
+            return self.gridElements[.cell(address)].map { UIAccessibilityCustomRotorItemResult(targetElement: $0, targetRange: nil) }
+        }
+    }
+}
+
 // MARK: - GridHostView + UIEditMenuInteractionDelegate
 
 extension GridHostView: UIEditMenuInteractionDelegate {
@@ -1147,7 +1373,10 @@ extension GridHostView: UIEditMenuInteractionDelegate {
         if let pendingHeaderMenu {
             return headerMenu(axis: pendingHeaderMenu.axis, index: pendingHeaderMenu.index)
         }
+        return cellMenu()
+    }
 
+    private func cellMenu() -> UIMenu {
         var actions: [UIMenuElement] = []
         if isEditable {
             actions.append(UIAction(title: "Cut", image: UIImage(systemName: "scissors")) {

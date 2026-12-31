@@ -1,5 +1,6 @@
 import SwiftUI
 import NeutrinoCore
+import NeutrinoUI
 
 // MARK: - SheetBrowserView
 
@@ -252,6 +253,7 @@ struct EmptySectionView: View {
         VStack(spacing: 12) {
             Image(systemName: section.emptyIcon)
                 .font(.system(size: 40))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text(section.emptyMessage)
                 .font(.callout)
@@ -274,15 +276,15 @@ struct SheetRowView: View {
         HStack(spacing: 12) {
             Image(systemName: item.iconName)
                 .foregroundStyle(item.type == .folder ? Color.accentColor : Color.secondary)
-                .frame(width: 24)
+                .frame(minWidth: 24)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayName)
-                    .lineLimit(1)
+                    .lineLimitUnlessLarge(1)
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimitUnlessLarge(1)
             }
 
             Spacer()
