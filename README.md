@@ -83,8 +83,7 @@ epic in [`agent_docs/road_map.md`](agent_docs/road_map.md).
 - **Identity.** The OAuth client is `neutrino-sheets-ios`, registered by a `neutrino` migration,
   and the Keychain prefix is `nsheet`. Neither may change or be reused.
 - **Feature switches.** `NeutrinoSheets/Config/FeatureFlags.swift` turns shipped epics off in a
-  build without unpicking them. Universal Links (`appLinks`) stay off until the site routes
-  `/open/sheet/*` to this app.
+  build without unpicking them.
 
 ## Layout
 

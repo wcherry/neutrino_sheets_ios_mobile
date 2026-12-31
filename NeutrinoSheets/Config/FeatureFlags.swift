@@ -57,11 +57,5 @@ enum FeatureFlags {
     static let printing: Bool = true
 
     /// Epic 25 — accepting inbound `https://www.getneutrino.app/open/sheet/<id>` Universal Links.
-    ///
-    /// Off, and deliberately: the deployed `apple-app-site-association` still routes `/open/sheet/*`
-    /// to `com.neutrino.drive`, so iOS does not hand those links to this app. The router and the
-    /// entitlement are in place, so turning this on is one line — but it has to be sequenced with
-    /// the AASA change in both server repos *and* the App Store release, or links break for users
-    /// who have Drive installed and this app not.
-    static let appLinks: Bool = false
+    static let appLinks: Bool = true
 }
